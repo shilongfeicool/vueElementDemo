@@ -1,36 +1,58 @@
 <template>
   <div class="goods">
-    <div class="menu-wrapper" v-el:menu-wrapper>
+    <div class="menu-wrapper" ref="menuWrapper">
       <ul>
-        <li v-for="item in goods" class="menu-item" :class="{'current':currentIndex===$index}"
-            @click="selectMenu($index,$event)">
+        <li
+          v-for="(item, index) in goods"
+          :key="`menu-${index}`"
+          class="menu-item"
+          :class="{ current: currentIndex === index }"
+          @click="selectMenu(index, $event)"
+        >
           <span class="text border-1px">
-            <span v-show="item.type>0" class="icon" :class="classMap[item.type]"></span>{{item.name}}
+            <span
+              v-show="item.type > 0"
+              class="icon"
+              :class="classMap[item.type]"
+            />
+            {{ item.name }}
           </span>
         </li>
       </ul>
     </div>
-    <div class="foods-wrapper" v-el:foods-wrapper>
+    <div class="foods-wrapper" ref="foodsWrapper">
       <ul>
-        <li v-for="item in goods" class="food-list food-list-hook">
-          <h1 class="title">{{item.name}}</h1>
+        <li
+          v-for="(item, index) in goods"
+          :key="`food-list-${index}`"
+          class="food-list food-list-hook"
+        >
+          <h1 class="title">{{ item.name }}</h1>
           <ul>
-            <li @click="selectFood(food,$event)" v-for="food in item.foods" class="food-item border-1px">
+            <li
+              v-for="food in item.foods"
+              :key="`food-${food.id}`"
+              class="food-item border-1px"
+              @click="selectFood(food, $event)"
+            >
               <div class="icon">
-                <img width="57" height="57" :src="food.icon">
+                <img width="57" height="57" :src="food.icon" :alt="food.name" />
               </div>
               <div class="content">
-                <h2 class="name">{{food.name}}</h2>
-                <p class="desc">{{food.description}}</p>
+                <h2 class="name">{{ food.name }}</h2>
+                <p class="desc">{{ food.description }}</p>
                 <div class="extra">
-                  <span class="count">月售{{food.sellCount}}份</span><span>好评率{{food.rating}}%</span>
+                  <span class="count">月售{{ food.sellCount }}份</span>
+                  <span>好评率{{ food.rating }}%</span>
                 </div>
                 <div class="price">
-                  <span class="now">￥{{food.price}}</span><span class="old"
-                                                                v-show="food.oldPrice">￥{{food.oldPrice}}</span>
+                  <span class="now">￥{{ food.price }}</span>
+                  <span v-show="food.oldPrice" class="old">
+                    ￥{{ food.oldPrice }}
+                  </span>
                 </div>
                 <div class="cartcontrol-wrapper">
-                  <cartcontrol :food="food"></cartcontrol>
+                  <cartcontrol :food="food" @drop="onDrop" />
                 </div>
               </div>
             </li>
@@ -38,10 +60,14 @@
         </li>
       </ul>
     </div>
-    <shopcart v-ref:shopcart :select-foods="selectFoods" :delivery-price="seller.deliveryPrice"
-              :min-price="seller.minPrice"></shopcart>
+    <shopcart
+      ref="shopcart"
+      :select-foods="selectFoods"
+      :delivery-price="seller.deliveryPrice"
+      :min-price="seller.minPrice"
+    />
   </div>
-  <food :food="selectedFood" v-ref:food></food>
+  <food ref="food" :food="selectedFood" />
 </template>
 
 <script type="text/ecmascript-6">
@@ -51,11 +77,22 @@
   import food from 'components/food/food';
 
   const ERR_OK = 0;
+  const CLASS_MAP = ['decrease', 'discount', 'special', 'invoice', 'guarantee'];
 
   export default {
+    name: 'Goods',
+    components: {
+      shopcart,
+      cartcontrol,
+      food
+    },
     props: {
       seller: {
-        type: Object
+        type: Object,
+        required: true,
+        validator(value) {
+          return value && typeof value.deliveryPrice === 'number' && typeof value.minPrice === 'number';
+        }
       }
     },
     data() {
@@ -67,18 +104,21 @@
       };
     },
     computed: {
+      classMap() {
+        return CLASS_MAP;
+      },
       currentIndex() {
-        for (let i = 0; i < this.listHeight.length; i++) {
-          let height1 = this.listHeight[i];
-          let height2 = this.listHeight[i + 1];
-          if (!height2 || (this.scrollY >= height1 && this.scrollY < height2)) {
+        for (let i = 0; i < this.listHeight.length - 1; i++) {
+          const height1 = this.listHeight[i];
+          const height2 = this.listHeight[i + 1];
+          if (this.scrollY >= height1 && this.scrollY < height2) {
             return i;
           }
         }
         return 0;
       },
       selectFoods() {
-        let foods = [];
+        const foods = [];
         this.goods.forEach((good) => {
           good.foods.forEach((food) => {
             if (food.count) {
@@ -90,27 +130,35 @@
       }
     },
     created() {
-      this.classMap = ['decrease', 'discount', 'special', 'invoice', 'guarantee'];
-
-      this.$http.get('/api/goods').then((response) => {
-        response = response.body;
-        if (response.errno === ERR_OK) {
-          this.goods = response.data;
-          this.$nextTick(() => {
-            this._initScroll();
-            this._calculateHeight();
-          });
-        }
-      });
+      this._fetchGoods();
+    },
+    beforeDestroy() {
+      this._destroyScroll();
     },
     methods: {
+      _fetchGoods() {
+        this.$http.get('/api/goods').then((response) => {
+          const data = response.body || response.data;
+          if (data.errno === ERR_OK) {
+            this.goods = data.data;
+            this.$nextTick(() => {
+              this._initScroll();
+              this._calculateHeight();
+            });
+          }
+        }).catch((error) => {
+          console.error('Failed to fetch goods:', error);
+        });
+      },
       selectMenu(index, event) {
         if (!event._constructed) {
           return;
         }
-        let foodList = this.$els.foodsWrapper.getElementsByClassName('food-list-hook');
-        let el = foodList[index];
-        this.foodsScroll.scrollToElement(el, 300);
+        const foodList = this.$refs.foodsWrapper.getElementsByClassName('food-list-hook');
+        const el = foodList[index];
+        if (el) {
+          this.foodsScroll.scrollToElement(el, 300);
+        }
       },
       selectFood(food, event) {
         if (!event._constructed) {
@@ -119,18 +167,24 @@
         this.selectedFood = food;
         this.$refs.food.show();
       },
+      onDrop(target) {
+        this._drop(target);
+      },
       _drop(target) {
-        // 体验优化,异步执行下落动画
         this.$nextTick(() => {
           this.$refs.shopcart.drop(target);
         });
       },
       _initScroll() {
-        this.meunScroll = new BScroll(this.$els.menuWrapper, {
+        if (!this.$refs.menuWrapper || !this.$refs.foodsWrapper) {
+          return;
+        }
+
+        this.menuScroll = new BScroll(this.$refs.menuWrapper, {
           click: true
         });
 
-        this.foodsScroll = new BScroll(this.$els.foodsWrapper, {
+        this.foodsScroll = new BScroll(this.$refs.foodsWrapper, {
           click: true,
           probeType: 3
         });
@@ -140,24 +194,23 @@
         });
       },
       _calculateHeight() {
-        let foodList = this.$els.foodsWrapper.getElementsByClassName('food-list-hook');
+        const foodList = this.$refs.foodsWrapper.getElementsByClassName('food-list-hook');
         let height = 0;
-        this.listHeight.push(height);
+        this.listHeight = [height];
         for (let i = 0; i < foodList.length; i++) {
-          let item = foodList[i];
-          height += item.clientHeight;
+          height += foodList[i].clientHeight;
           this.listHeight.push(height);
         }
-      }
-    },
-    components: {
-      shopcart,
-      cartcontrol,
-      food
-    },
-    events: {
-      'cart.add'(target) {
-        this._drop(target);
+      },
+      _destroyScroll() {
+        if (this.menuScroll) {
+          this.menuScroll.destroy();
+          this.menuScroll = null;
+        }
+        if (this.foodsScroll) {
+          this.foodsScroll.destroy();
+          this.foodsScroll = null;
+        }
       }
     }
   };
